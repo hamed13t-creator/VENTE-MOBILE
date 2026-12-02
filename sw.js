@@ -1,34 +1,41 @@
-// Service worker : l'application s'ouvre instantanément, même sans réseau.
-// Les fichiers sont servis depuis le cache de la version installée (tous de la même version).
-// ⚠ Après chaque mise à jour des fichiers, augmenter le numéro de version ci-dessous :
-//    les téléphones téléchargent alors la nouvelle version et affichent « Nouvelle version — Recharger ».
-const CACHE = 'ventemobile-v5';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'fb.js', 'util.js', 'ui.js', 'print.js', 'export.js',
-  'config.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
+// Bump VERSION each time you update the app so phones fetch the new files.
+const VERSION = 'myshop-v14';
+const ASSETS = [
+  './', 'index.html', 'style.css',
+  'i18n.js', 'db.js', 'sfx.js', 'mascots.js', 'data.js',
+  'core.js', 'money.js', 'economy.js', 'views.js', 'nav.js', 'actions.js', 'cpu.js', 'skills.js', 'room.js', 'stock.js', 'grow.js', 'app.js',
+  'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+  'icon-maskable-512.png', 'apple-touch-icon.png'
+];
 
+// Only the install of a new VERSION fills a cache, all files at once from the network.
+// If any file fails, the install fails and the old version keeps running: files are never mixed.
 self.addEventListener('install', e => {
-  // cache: 'reload' : on ignore le cache HTTP pour être sûr d'avoir les nouveaux fichiers
-  e.waitUntil(caches.open(CACHE)
-    .then(c => Promise.all(SHELL.map(u => fetch(new Request(u, { cache: 'reload' })).then(r => { if (!r.ok) throw new Error(u); return c.put(u, r); }))))
-    .then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION)
+    .then(c => Promise.all(ASSETS.map(a => fetch(new Request(a, { cache: 'reload' })).then(r => {
+      if (!r.ok) throw new Error('fetch ' + a);
+      return c.put(a, r);
+    }))))
+    .then(() => self.skipWaiting())
+    .catch(err => caches.delete(VERSION).then(() => { throw err; })));
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
-  ).then(() => self.clients.claim()));
+  e.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 
+// Serve the app files from this version's cache only (never written to after install).
+// Anything else goes to the network; offline navigation falls back to the cached index.html.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  const url = new URL(e.request.url);
-  const cacheFirst = () => caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request).then(res => {
-    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
-    return res;
-  }));
-  if (url.hostname === 'www.gstatic.com') return e.respondWith(cacheFirst());
-  if (url.origin === self.location.origin) {
-    if (e.request.mode === 'navigate') return e.respondWith(caches.match('index.html').then(r => r || fetch(e.request)));
-    e.respondWith(cacheFirst());
-  }
+  e.respondWith(
+    caches.open(VERSION).then(c => c.match(e.request, { ignoreSearch: true }).then(hit => {
+      if (hit) return hit;
+      return fetch(e.request).catch(() => e.request.mode === 'navigate' ? c.match('index.html') : Response.error());
+    }))
+  );
 });

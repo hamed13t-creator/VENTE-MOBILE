@@ -1,46 +1,39 @@
-<!DOCTYPE html>
-<html lang="fr">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1a4868">
-  <meta name="color-scheme" content="light dark">
-  <title>Vente Mobile</title>
-  <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MyShop</title>
+<meta name="description" content="MyShop - a fun shop simulator for kids">
+<meta name="theme-color" content="#1B1F3B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="MyShop">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header id="topbar">
-    <a href="#/" data-tab class="logo" aria-label="Accueil"><img id="logo" src="icons/icon-192.png" alt=""></a>
-    <span class="title">Vente Mobile</span>
-    <button id="sync" class="sync" aria-label="Synchronisation"></button>
-  </header>
-  <main id="main"><p class="muted center">Chargement…</p></main>
-  <nav id="nav" hidden>
-    <a href="#/" data-tab>🏠<span>Accueil</span></a>
-    <a href="#/bon/new" data-tab>🧾<span>Nouveau bon</span></a>
-    <a href="#/clients" data-tab>👥<span>Clients</span></a>
-    <a href="#/fournisseurs" data-tab>🚚<span>Fournisseurs</span></a>
-    <a href="#/plus" data-tab>☰<span>Plus</span></a>
-  </nav>
-  <div id="toast"></div>
-  <script type="module" src="app.js"></script>
-  <script>
-    // Mise en cache hors ligne + bandeau « Nouvelle version » (indépendant du reste de l'application)
-    if ('serviceWorker' in navigator) {
-      let had = !!navigator.serviceWorker.controller;
-      navigator.serviceWorker.register('sw.js').then(r => setInterval(() => r.update().catch(() => {}), 30 * 60000)).catch(() => {});
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!had) { had = true; return; }
-        if (document.getElementById('updbar')) return;
-        const b = document.createElement('div'); b.id = 'updbar';
-        b.innerHTML = '<span>Nouvelle version disponible</span><button>Recharger</button>';
-        b.querySelector('button').onclick = () => location.reload();
-        document.body.appendChild(b);
-      });
-    }
-  </script>
+<div id="app"></div>
+<noscript>MyShop needs JavaScript.</noscript>
+<script src="i18n.js"></script>
+<script src="db.js"></script>
+<script src="sfx.js"></script>
+<script src="mascots.js"></script>
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script src="money.js"></script>
+<script src="economy.js"></script>
+<script src="cpu.js"></script>
+<script src="skills.js"></script>
+<script src="room.js"></script>
+<script src="stock.js"></script>
+<script src="grow.js"></script>
+<script src="views.js"></script>
+<script src="nav.js"></script>
+<script src="actions.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
