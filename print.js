@@ -26,6 +26,8 @@ export function wrap(s, w = W()) {
   if (line) out.push(line);
   return out.length ? out : [''];
 }
+// Ligne trop longue : continuée à la ligne suivante au lieu d'être coupée
+const long = (L, s, o = {}) => wrap(s).forEach(t => L.push({ t, ...o }));
 const sep = () => ({ t: '-'.repeat(W()) });
 
 function tHeader() {
@@ -45,8 +47,8 @@ export function bonTicket(s) {
   const L = tHeader();
   L.push({ t: 'BON DE VENTE N° ' + s.number, b: true });
   L.push({ t: 'Date : ' + fdt(s.createdAt) });
-  L.push({ t: 'Client : ' + s.clientName });
-  L.push({ t: 'Vendeur : ' + s.createdByName });
+  long(L, 'Client : ' + s.clientName);
+  long(L, 'Vendeur : ' + s.createdByName);
   if (s.status === 'modified') L.push({ t: 'Modifié le ' + fdt(s.modifiedAt) });
   if (s.status === 'cancelled') L.push({ t: '*** BON ANNULÉ ***', a: 'c', b: true });
   L.push(sep());
@@ -69,8 +71,8 @@ export function recuTicket(p) {
   const L = tHeader();
   L.push({ t: 'REÇU DE VERSEMENT N° ' + p.number, b: true });
   L.push({ t: 'Date : ' + fdt(p.createdAt) });
-  L.push({ t: 'Client : ' + p.clientName });
-  L.push({ t: 'Vendeur : ' + p.createdByName });
+  long(L, 'Client : ' + p.clientName);
+  long(L, 'Vendeur : ' + p.createdByName);
   if (p.status === 'cancelled') L.push({ t: '*** REÇU ANNULÉ ***', a: 'c', b: true });
   if (p.note) wrap('Note : ' + p.note).forEach(t => L.push({ t }));
   L.push(sep());
@@ -83,11 +85,11 @@ export function recuTicket(p) {
 export function releveTicket(title, name, rows, final) {
   const L = tHeader();
   L.push({ t: title, b: true, a: 'c' });
-  L.push({ t: name, b: true });
+  long(L, name, { b: true });
   L.push({ t: 'Édité le ' + fdt(new Date()) });
   L.push(sep());
   for (const r of rows) {
-    L.push({ t: (r.date ? fd(r.date).slice(0, 6) + fd(r.date).slice(8) + ' ' : '') + r.label });
+    long(L, (r.date ? fd(r.date).slice(0, 6) + fd(r.date).slice(8) + ' ' : '') + r.label);
     L.push({ t: lr('  ' + (r.amount === null ? '' : (r.amount >= 0 ? '+' : '-') + fmt(Math.abs(r.amount))), fmt(r.balance)) });
   }
   L.push(sep());
@@ -135,6 +137,10 @@ async function logoRaster() {
   const h = Math.round(img.height * w / img.width);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+  return raster(x, w, h);
+}
+// Canvas -> commande ESC/POS d'image 1 bit
+function raster(x, w, h) {
   const px = x.getImageData(0, 0, w, h).data, bw = Math.ceil(w / 8);
   const out = [0x1D, 0x76, 0x30, 0x00, bw & 255, bw >> 8, h & 255, h >> 8];
   for (let y = 0; y < h; y++) for (let b = 0; b < bw; b++) {
@@ -148,6 +154,25 @@ async function logoRaster() {
   }
   return out;
 }
+// Texte que l'imprimante ne connaît pas (arabe…) : la ligne est dessinée puis envoyée comme image
+const needsImage = t => /[^\u0000-\u024F\u2010-\u2026\u20AC\u00A0-\u00FF]/.test(t);
+function lineRaster(l) {
+  const w = W() * 12, fs = l.big ? 40 : 22, h = Math.round(fs * 1.4);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.fillStyle = '#000'; x.textBaseline = 'middle';
+  fitFont(x, l, fs, w);
+  x.textAlign = l.a === 'c' ? 'center' : 'left';
+  x.fillText(l.t, l.a === 'c' ? w / 2 : 0, h / 2);
+  return raster(x, w, h);
+}
+// Police la plus grande possible (≤ size) pour que la ligne tienne dans la largeur
+function fitFont(x, l, size, max) {
+  const set = n => { x.font = `${l.b ? 'bold ' : ''}${n}px monospace`; };
+  set(size);
+  const tw = x.measureText(l.t).width;
+  if (tw > max) set(Math.max(8, Math.floor(size * max / tw)));
+}
 export async function escpos(L) {
   const cp = PC().codepage || 'none';
   const out = [0x1B, 0x40];
@@ -157,6 +182,7 @@ export async function escpos(L) {
       try { const r = await logoRaster(); if (r) { out.push(0x1B, 0x61, 1); for (const b of r) out.push(b); out.push(0x0A); } } catch (e) { /* logo ignoré */ }
       continue;
     }
+    if (needsImage(l.t)) { out.push(0x1B, 0x61, 0); for (const b of lineRaster(l)) out.push(b); continue; }
     out.push(0x1B, 0x61, l.a === 'c' ? 1 : 0, 0x1B, 0x45, l.b ? 1 : 0, 0x1D, 0x21, l.big ? 0x11 : 0);
     for (const b of encodeText(l.t, cp)) out.push(b);
     out.push(0x0A);
@@ -280,7 +306,7 @@ export async function ticketImage(L) {
   x.fillStyle = '#000'; x.textBaseline = 'top';
   for (const l of lines) {
     const size = l.big ? fs * 2 : fs;
-    x.font = `${l.b ? 'bold ' : ''}${size}px monospace`;
+    fitFont(x, l, size, c.width - pad * 2);
     const tw = x.measureText(l.t).width;
     x.fillText(l.t, l.a === 'c' ? (c.width - tw) / 2 : pad, y);
     y += l.big ? lh * 2 : lh;

@@ -1,5 +1,6 @@
 rules_version = '2';
 service cloud.firestore {
+  // ⚠ À publier APRÈS avoir mis tous les téléphones en v2.4 : ces règles refusent les opérations des versions précédentes.
   match /databases/{database}/documents {
 
     // ---------- Fonctions ----------
@@ -11,16 +12,73 @@ service cloud.firestore {
     function isActive() { return signedIn() && exists(userPath(request.auth.uid)) && me().active == true; }
     function isAdmin() { return isActive() && me().role == 'admin'; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
-    function keeps(keys) { return !changed().hasAny(keys); }
     function isCreator() { return request.auth.uid == resource.data.createdBy; }
-    function newStatus() { return request.resource.data.status; }
-    // Annulation réservée à l'admin ; modification : admin ou auteur
-    function editOrCancel() {
-      return (newStatus() == 'cancelled' && isAdmin())
-          || (newStatus() != 'cancelled' && (isAdmin() || isCreator()));
+
+    // ---------- Cohérence des opérations (v2.4) ----------
+    function next() { return request.resource.data; }
+    function amount(x) { return x is number && x >= 0; }
+    function text(x, max) { return x is string && x.size() <= max; }
+    function docOf(col, id) { return /databases/$(database)/documents/$(col)/$(id); }
+    // Chaque opération a son entrée au journal, écrite en même temps
+    function journaled(id, rev) { return existsAfter(docOf('journal', id + '-' + string(rev))); }
+    // Chaque opération met à jour le solde de sa fiche, qui garde la référence de l'opération
+    function balanced(partyCol, partyId, col, id, rev) {
+      return getAfter(docOf(partyCol, partyId)).data.get('lastOp', '') == col + '/' + id + ':' + string(rev);
+    }
+    function newOp() {
+      return next().createdBy == request.auth.uid && next().rev == 1 && next().status == 'ok'
+          && next().syncedAt == request.time && next().createdAt is timestamp;
+    }
+    // La version avance de 1 : si deux personnes modifient la même fiche, la deuxième est refusée
+    function nextRev() { return next().rev == resource.data.get('rev', 0) + 1; }
+    function cancelOp() {
+      return isAdmin() && nextRev() && next().status == 'cancelled'
+          && changed().hasOnly(['status', 'rev', 'cancelledAt', 'cancelledBy', 'cancelledByName']);
+    }
+    // Modification : par l'auteur ou l'admin, l'ancienne version reste dans l'historique
+    function editOp(fields) {
+      return (isAdmin() || isCreator()) && nextRev() && next().status == 'modified'
+          && next().modifiedBy == request.auth.uid
+          && changed().hasOnly(fields.concat(['status', 'rev', 'modifiedAt', 'modifiedBy', 'modifiedByName', 'history']))
+          && next().history.size() == resource.data.get('history', []).size() + 1
+          && next().history.hasAll(resource.data.get('history', []));
+    }
+    // Effet d'une opération sur le solde de la fiche
+    function effect(col, d) {
+      return col == 'sales' ? d.total - d.get('paid', 0) : col == 'purchases' ? d.amount : -d.amount;
+    }
+    function before(col, path) { return exists(path) ? effect(col, get(path).data) : 0; }
+    // Le solde ne bouge que du montant exact d'une opération enregistrée en même temps
+    function balanceFollows(cols, key, id) {
+      let p = next().lastOp.split('[/:]');
+      let path = docOf(p[0], p[1]);
+      let op = getAfter(path).data;
+      return p.size() == 3 && p[0] in cols && op[key] == id && string(op.rev) == p[2]
+          && math.abs(next().balance - resource.data.get('balance', 0) - (effect(p[0], op) - before(p[0], path))) < 0.01;
+    }
+    function saleFields() {
+      return next().total is number && amount(next().paid) && next().newBalance is number && next().prevBalance is number
+          && next().items is list && next().items.size() > 0 && next().itemCount == next().items.size() && text(next().number, 40);
+    }
+    function purchaseFields() {
+      return amount(next().amount) && next().invoiceDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && text(next().invoiceNo, 100) && text(next().note, 1000);
+    }
+    function partyFields() {
+      return text(next().name, 200) && next().name.size() > 0 && text(next().get('phone', ''), 100) && text(next().get('address', ''), 300);
+    }
+    function newParty() {
+      return isAdmin() || (partyFields() && next().openingBalance is number && next().balance == next().openingBalance
+        && next().createdBy == request.auth.uid
+        && next().keys().hasOnly(['name', 'phone', 'address', 'openingBalance', 'balance', 'createdAt', 'createdBy', 'createdByName']));
+    }
+    function editParty(cols, key, id) {
+      return isAdmin() || ((!changed().hasAny(['name', 'phone', 'address']) || partyFields())
+        && changed().hasOnly(['name', 'phone', 'address', 'updatedAt', 'updatedByName', 'balance', 'lastOp'])
+        && (!changed().hasAny(['balance', 'lastOp']) || balanceFollows(cols, key, id)));
     }
     function cancelOnly() {
-      return isAdmin() && resource.data.status != 'cancelled' && newStatus() == 'cancelled'
+      return isAdmin() && resource.data.status != 'cancelled' && next().status == 'cancelled'
           && changed().hasOnly(['status', 'cancelledAt', 'cancelledBy', 'cancelledByName']);
     }
 
@@ -40,61 +98,74 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isActive() || (signedIn() && request.auth.uid == uid);
       // un nouveau compte est créé « en attente » ; seul le tout premier devient admin
-      allow create: if signedIn() && request.auth.uid == uid
+      allow create: if signedIn() && request.auth.uid == uid && text(next().name, 100)
         && request.resource.data.email == request.auth.token.email
         && ((request.resource.data.role == 'vendeur' && request.resource.data.active == false)
             || (request.resource.data.role == 'admin' && request.resource.data.active == true
                 && !exists(settingsPath()) && existsAfter(settingsPath())));
       allow update: if isAdmin()
         || (request.auth.uid == uid && isActive()
-            && changed().hasOnly(['name', 'prefix', 'bonCounter', 'recuCounter']));
+            && (!changed().hasAny(['name', 'prefix']) || (text(next().name, 100) && next().prefix.matches('[A-Z0-9]{1,3}')))
+            && next().get('bonCounter', 0) is int && next().get('recuCounter', 0) is int && next().get('devices', {}) is map
+            && changed().hasOnly(['name', 'prefix', 'bonCounter', 'recuCounter', 'devices']));
       allow delete: if false;
     }
 
     // ---------- Données ----------
     match /products/{id} {
-      allow read, create, update: if isActive();
+      allow read: if isActive();
+      allow create, update: if isAdmin() || (isActive() && text(next().name, 200) && next().price is number && next().unit in ['piece', 'kg']);
       allow delete: if isAdmin();
     }
 
     match /clients/{id} {
-      allow read, create: if isActive();
-      allow update: if isActive() && (isAdmin() || keeps(['openingBalance', 'createdAt', 'createdBy', 'archived']));
+      allow read: if isActive();
+      allow create: if isActive() && newParty();
+      allow update: if isActive() && editParty(['sales', 'clientPayments'], 'clientId', id);
       allow delete: if false;
     }
     match /suppliers/{id} {
-      allow read, create: if isActive();
-      allow update: if isActive() && (isAdmin() || keeps(['openingBalance', 'createdAt', 'createdBy', 'archived']));
+      allow read: if isActive();
+      allow create: if isActive() && newParty();
+      allow update: if isActive() && editParty(['purchases', 'supplierPayments'], 'supplierId', id);
       allow delete: if false;
     }
 
     match /sales/{id} {
       allow read: if isActive();
-      allow create: if isActive() && (request.resource.data.createdBy == request.auth.uid || isAdmin()); // admin : restauration
-      allow update: if isActive() && resource.data.status != 'cancelled'
-        && keeps(['number', 'createdAt', 'createdBy', 'createdByName', 'clientId', 'clientName', 'prevBalance', 'syncedAt'])
-        && editOrCancel();
+      // l'admin peut aussi restaurer une sauvegarde
+      allow create: if isActive() && (isAdmin() || (newOp() && saleFields()
+        && balanced('clients', next().clientId, 'sales', id, 1) && journaled(id, 1)));
+      allow update: if isActive() && resource.data.status != 'cancelled' && journaled(id, next().rev)
+        && balanced('clients', resource.data.clientId, 'sales', id, next().rev)
+        && (cancelOp() || (editOp(['items', 'itemCount', 'total', 'paid', 'newBalance']) && saleFields()));
       allow delete: if false;
     }
 
     match /purchases/{id} {
       allow read: if isActive();
-      allow create: if isActive() && (request.resource.data.createdBy == request.auth.uid || isAdmin()); // admin : restauration
-      allow update: if isActive() && resource.data.status != 'cancelled'
-        && keeps(['supplierId', 'supplierName', 'createdAt', 'createdBy', 'createdByName', 'syncedAt'])
-        && editOrCancel();
+      // l'admin peut aussi restaurer une sauvegarde
+      allow create: if isActive() && (isAdmin() || (newOp() && purchaseFields()
+        && balanced('suppliers', next().supplierId, 'purchases', id, 1) && journaled(id, 1)));
+      allow update: if isActive() && resource.data.status != 'cancelled' && journaled(id, next().rev)
+        && balanced('suppliers', resource.data.supplierId, 'purchases', id, next().rev)
+        && (cancelOp() || (editOp(['amount', 'invoiceDate', 'invoiceNo', 'note']) && purchaseFields()));
       allow delete: if false;
     }
 
     match /clientPayments/{id} {
       allow read: if isActive();
-      allow create: if isActive() && (request.resource.data.createdBy == request.auth.uid || isAdmin()); // admin : restauration
+      // l'admin peut aussi restaurer une sauvegarde
+      allow create: if isActive() && (isAdmin() || (newOp() && amount(next().amount) && text(next().note, 1000) && text(next().number, 40)
+        && balanced('clients', next().clientId, 'clientPayments', id, 1) && journaled(id, 1)));
       allow update: if cancelOnly();
       allow delete: if false;
     }
     match /supplierPayments/{id} {
       allow read: if isActive();
-      allow create: if isActive() && (request.resource.data.createdBy == request.auth.uid || isAdmin()); // admin : restauration
+      // l'admin peut aussi restaurer une sauvegarde
+      allow create: if isActive() && (isAdmin() || (newOp() && amount(next().amount) && text(next().note, 1000)
+        && balanced('suppliers', next().supplierId, 'supplierPayments', id, 1) && journaled(id, 1)));
       allow update: if cancelOnly();
       allow delete: if false;
     }
@@ -102,7 +173,7 @@ service cloud.firestore {
     // ---------- Journal : ajout seulement, jamais modifié ni supprimé ----------
     match /journal/{id} {
       allow read: if isActive();
-      allow create: if isActive() && request.resource.data.by == request.auth.uid;
+      allow create: if isActive() && next().by == request.auth.uid && next().at == request.time;
       allow update, delete: if false;
     }
   }

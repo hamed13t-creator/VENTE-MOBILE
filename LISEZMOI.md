@@ -1,16 +1,22 @@
-# Vente Mobile v2.2 — mise à jour et mise en service
+# Vente Mobile v2.4 — mise à jour et mise en service
 
-## Passer de la v2.1 à la v2.2
-1. GitHub : remplacez **tous** les fichiers sauf `config.js` (dont `index.html`, `sw.js`, `firestore.rules`).
-2. Firestore → **Règles** : recollez le contenu de `firestore.rules` → **Publier** (nécessaire pour l'archivage et la restauration).
-3. Sur chaque téléphone : fermez et rouvrez l'application **deux fois**. À partir de cette version, les mises à jour suivantes
-   s'annonceront d'elles-mêmes par un bandeau « Nouvelle version disponible — Recharger ».
+## Passer à la v2.4 (à faire dans cet ordre)
+1. Avant la mise à jour, chaque téléphone doit afficher **✓** en haut à droite (rien en attente d'envoi).
+2. Mettez les fichiers sur GitHub, sauf `config.js`. Nouveau fichier à ne pas oublier : `boot.js`.
+3. Sur chaque téléphone, avec Internet : ouvrez l'application, appuyez sur **Recharger** dans le bandeau, puis vérifiez
+   que le menu **Plus** affiche **v2.4**. Commencez par le téléphone principal : il garde la numérotation habituelle (K-0001).
+   Un deuxième téléphone sur le même compte aura sa propre suite (K.2-0001).
+4. **Seulement quand tous les téléphones sont en v2.4** : Firestore → **Règles** → collez `firestore.rules` → **Publier**.
+   Ces règles refusent les bons et versements envoyés par une ancienne version.
+
+L'application v2.4 fonctionne aussi avec les anciennes règles, mais la protection contre la fraude et contre deux
+modifications faites en même temps hors ligne n'est complète qu'après l'étape 4.
 
 ## A. Mettre à jour depuis la version 1 (votre cas)
 
 1. **GitHub** : remplacez tous les fichiers du dépôt par ceux de ce dossier
    (*Add file → Upload files*), **sauf `config.js`** : gardez le vôtre, déjà rempli.
-   Nouveaux fichiers à ne pas oublier : `fb.js`, `util.js`, `ui.js`, `print.js`, `export.js`.
+   Nouveaux fichiers à ne pas oublier : `fb.js`, `util.js`, `ui.js`, `print.js`, `export.js`, `boot.js`.
 2. **Devenir administrateur** (une seule fois, avant l'étape 3) :
    Console Firebase → Firestore Database → collection **users** → ouvrez **votre** document
    (celui qui contient votre e-mail) → **Ajouter un champ** :
@@ -52,12 +58,13 @@ Ces droits sont **contrôlés par le serveur** (règles Firestore), pas seulemen
 ## E. Bonnes pratiques
 - **Sauvegarde chaque semaine** : Plus → Sauvegarde → Excel + sauvegarde complète. Gardez les fichiers sur Google Drive.
 - **Vérifier les soldes** de temps en temps (Plus → Vérifier les soldes), avec Internet.
-- Indicateur en haut à droite : ✓ tout est envoyé · ⏳ n en cours · ⚠ hors ligne (les opérations sont gardées sur le téléphone).
+- Indicateur en haut à droite : ✓ tout est envoyé · ⏳ n en cours · ⚠ hors ligne (les opérations sont gardées sur le téléphone)
+  · ❗ n opérations refusées par le serveur : appuyez dessus pour voir lesquelles et les refaire.
   Ne désinstallez pas l'application et ne videz pas les données de Chrome tant qu'il reste des opérations en attente.
 - **Téléphone perdu** : Console Firebase → Authentication → utilisateur → **Désactiver le compte**,
   et dans l'application Plus → Utilisateurs → décochez « Compte actif ».
 - **Code PIN** (Configuration) : conseillé sur chaque téléphone.
 
 ## F. Mettre à jour l'application plus tard
-Remplacez les fichiers sur GitHub, puis dans `sw.js` augmentez le numéro de version (ex. `ventemobile-v4` → `ventemobile-v5`).
+Remplacez les fichiers sur GitHub, puis dans `sw.js` augmentez le numéro de version (ex. `ventemobile-v6` → `ventemobile-v7`).
 ⚠ **Indispensable** : sans ce changement, les téléphones gardent l'ancienne version (elle est conservée pour fonctionner hors ligne).

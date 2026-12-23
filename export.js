@@ -1,5 +1,5 @@
 // Sauvegarde : export Excel (.xlsx) et sauvegarde complète (.json)
-import { db, collection, getDocs, doc, writeBatch, Timestamp } from './fb.js';
+import { db, collection, getDocsFromServer, doc, writeBatch, Timestamp } from './fb.js';
 import { toDate, fdt, isoDay } from './util.js';
 
 export const COLS = ['settings', 'users', 'products', 'clients', 'suppliers', 'sales', 'clientPayments', 'purchases', 'supplierPayments', 'journal'];
@@ -14,11 +14,12 @@ function plain(v) {
 export async function loadAll() {
   const data = {};
   for (const c of COLS) {
-    const s = await getDocs(collection(db, c));
+    const s = await getDocsFromServer(collection(db, c)); // échoue si le serveur ne répond pas : jamais de sauvegarde partielle
     data[c] = s.docs.map(d => ({ id: d.id, ...d.data() }));
   }
   return data;
 }
+const counts = data => Object.fromEntries(Object.entries(data).map(([c, l]) => [c, l.length]));
 function download(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -29,6 +30,7 @@ export async function exportJSON() {
   const out = { app: 'VenteMobile', format: 2, exportedAt: new Date().toISOString(), collections: {} };
   for (const c in data) out.collections[c] = data[c].map(plain);
   download(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }), `ventemobile-sauvegarde-${isoDay(new Date())}.json`);
+  return counts(data);
 }
 
 // ---- Petit générateur .xlsx (zip sans compression) ----
@@ -84,6 +86,7 @@ export async function exportExcel() {
     ['Journal', [['Date', 'Utilisateur', 'Action', 'Détail'], ...d.journal.sort((a, b) => toDate(a.atDevice) - toDate(b.atDevice)).map(j => [fdt(j.atDevice), j.byName, j.action, j.label])]],
   ];
   download(buildXlsx(sheets), `ventemobile-${isoDay(new Date())}.xlsx`);
+  return counts(d);
 }
 
 // ---- Restauration : ajoute seulement les documents absents (rien n'est écrasé) ----
@@ -103,7 +106,7 @@ export async function restoreJSON(data, progress = () => {}) {
     const rows = data.collections[c] || [];
     if (!rows.length) continue;
     progress(`Vérification : ${c}…`);
-    const existing = new Set((await getDocs(collection(db, c))).docs.map(d => d.id));
+    const existing = new Set((await getDocsFromServer(collection(db, c))).docs.map(d => d.id));
     const missing = rows.filter(r => r.id && !existing.has(r.id));
     skipped += rows.length - missing.length;
     for (let i = 0; i < missing.length; i += 400) {
