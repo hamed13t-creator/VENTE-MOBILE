@@ -2,9 +2,11 @@
 // Les fichiers sont servis depuis le cache de la version installée (tous de la même version).
 // ⚠ Après chaque mise à jour des fichiers, augmenter le numéro de version ci-dessous :
 //    les téléphones téléchargent alors la nouvelle version et affichent « Nouvelle version — Recharger ».
-const CACHE = 'ventemobile-v5';
+const CACHE = 'ventemobile-v6';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'fb.js', 'util.js', 'ui.js', 'print.js', 'export.js',
-  'config.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'config.js', 'boot.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png',
+  // Firebase : gardé dès l'installation, pour ouvrir hors ligne juste après une mise à jour (même version que fb.js)
+  ...['app', 'auth', 'firestore'].map(m => `https://www.gstatic.com/firebasejs/10.12.2/firebase-${m}.js`)];
 
 self.addEventListener('install', e => {
   // cache: 'reload' : on ignore le cache HTTP pour être sûr d'avoir les nouveaux fichiers
@@ -15,7 +17,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+    Promise.all(keys.filter(k => k.startsWith('ventemobile-') && k !== CACHE).map(k => caches.delete(k)))
   ).then(() => self.clients.claim()));
 });
 

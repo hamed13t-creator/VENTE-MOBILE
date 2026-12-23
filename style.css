@@ -160,8 +160,13 @@ pre.ticket { background: var(--ticket); color: var(--ticket-t); border: 1px dash
 #topbar { background: var(--head); }
 #topbar .logo img { border-radius: 10px; padding: 1px; }
 .stat { border-top: 3px solid var(--accent); }
-.tabs button.on, button:not(.sec):not(.danger):not(.small):not(.tabs button), .btn:not(.sec) { background: var(--btn); }
 .tabs button:not(.on) { background: var(--p2); color: var(--p); }
 .pick { border-color: var(--accent); }
 .count-badge, .lineno { background: var(--p2); color: var(--p); }
 nav a.on { color: var(--p); border-top: 3px solid var(--accent); margin-top: -1px; }
+
+/* v2.4 */
+.sync.bad { background: var(--red); color: #fff; }
+.overlay.above { z-index: 55; } /* au-dessus de l'écran de verrouillage */
+a[role="button"] { cursor: pointer; }
+.note a[role="button"] { text-decoration: underline; }

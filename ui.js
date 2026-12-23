@@ -22,10 +22,10 @@ function overlay(html, cls = '') {
 function removeOverlay(o) { o.classList.remove('show'); setTimeout(() => o.remove(), 200); }
 
 // Fenêtre de confirmation : renvoie true/false
-export function confirmBox(msg, { ok = 'Confirmer', cancel = 'Annuler', danger = false, title = '' } = {}) {
+export function confirmBox(msg, { ok = 'Confirmer', cancel = 'Annuler', danger = false, title = '', cls = '' } = {}) {
   return new Promise(res => {
     const o = overlay(`<div class="dialog">${title ? `<h3>${esc(title)}</h3>` : ''}<p class="pre">${esc(msg)}</p>
-      <div class="dlg-actions">${cancel ? `<button class="sec" data-r="0">${esc(cancel)}</button>` : ''}<button class="${danger ? 'danger' : ''}" data-r="1">${esc(ok)}</button></div></div>`);
+      <div class="dlg-actions">${cancel ? `<button class="sec" data-r="0">${esc(cancel)}</button>` : ''}<button class="${danger ? 'danger' : ''}" data-r="1">${esc(ok)}</button></div></div>`, cls);
     const m = { close: () => { const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); removeOverlay(o); res(false); } };
     modals.push(m);
     o.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
